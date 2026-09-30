@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "./firebase";
+import { aoEnter } from "./utils";
 
 const LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -113,6 +114,8 @@ export default function TelaInicial({ usuario, nome, onAbrir, onTrocarNome }) {
           placeholder="Nome (ex.: Mercado do mês)"
           value={nomeLista}
           onChange={(e) => setNomeLista(e.target.value)}
+          onKeyDown={aoEnter(criar)}
+          enterKeyHint="go"
         />
         <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
           <option value="publica">👥 Pública (quem tiver a chave entra)</option>
@@ -130,6 +133,8 @@ export default function TelaInicial({ usuario, nome, onAbrir, onTrocarNome }) {
           value={chave}
           autoCapitalize="characters"
           onChange={(e) => setChave(e.target.value)}
+          onKeyDown={aoEnter(() => entrar())}
+          enterKeyHint="go"
         />
         <button className="grande" disabled={ocupado} onClick={() => entrar()}>
           Entrar na lista

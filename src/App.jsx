@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { entrarAnonimo } from "./firebase";
 import TelaInicial from "./TelaInicial";
 import TelaLista from "./TelaLista";
+import { aoEnter } from "./utils";
 
 function TelaNome({ onSalvar }) {
   const [valor, setValor] = useState("");
@@ -14,6 +15,8 @@ function TelaNome({ onSalvar }) {
           placeholder="Seu nome"
           value={valor}
           onChange={(e) => setValor(e.target.value)}
+          onKeyDown={aoEnter(() => valor.trim() && onSalvar(valor.trim()))}
+          enterKeyHint="go"
         />
         <button
           className="grande"

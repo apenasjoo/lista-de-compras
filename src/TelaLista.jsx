@@ -1,109 +1,43 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  collection, doc, addDoc, updateDoc, deleteDoc,
+  collection, doc, addDoc, updateDoc, deleteDoc, writeBatch,
   onSnapshot, query, orderBy, limit, serverTimestamp,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { CATALOGO_BASE, UNIDADES } from "./catalogo";
-
-const PASSO = { Unitário: 1, KG: 0.5, Litros: 0.5, Gramas: 100 };
-const PADRAO = { Unitário: 1, KG: 1, Litros: 1, Gramas: 500 };
-
-function formatarQtd(q, u) {
-  return u === "Unitário" ? `${q} un.` : `${q} ${u}`;
-}
-
-function FolhaAdicionar({ catalogo, onAdicionar, onFechar }) {
-  const [texto, setTexto] = useState("");
-  const [unidade, setUnidade] = useState("Unitário");
-  const [quantidade, setQuantidade] = useState(1);
-
-  const busca = texto.trim().toLowerCase();
-  const sugestoes = catalogo
-    .filter((i) => i.nome.toLowerCase().includes(busca))
-    .slice(0, 12);
-
-  function escolher(item) {
-    setTexto(item.nome);
-    setUnidade(item.unidade);
-    setQuantidade(PADRAO[item.unidade]);
-  }
-
-  function mudarUnidade(u) {
-    setUnidade(u);
-    setQuantidade(PADRAO[u]);
-  }
-
-  function mudarQtd(sinal) {
-    const passo = PASSO[unidade];
-    const nova = Math.round((quantidade + sinal * passo) * 100) / 100;
-    setQuantidade(Math.max(passo, nova));
-  }
-
-  const nomeFinal = texto.trim();
-
-  return (
-    <div className="folha-fundo" onClick={onFechar}>
-      <div className="folha" onClick={(e) => e.stopPropagation()}>
-        <h2>Adicionar item</h2>
-        <input
-          placeholder="Digite ou escolha um produto"
-          value={texto}
-          onChange={(e) => setTexto(e.target.value)}
-          autoFocus
-        />
-        <div className="chips">
-          {sugestoes.map((i) => (
-            <button key={i.nome} className="chip" onClick={() => escolher(i)}>
-              {i.emoji} {i.nome}
-            </button>
-          ))}
-        </div>
-        {nomeFinal && sugestoes.length === 0 && (
-          <p className="suave">Produto novo! Ele será salvo no catálogo da lista.</p>
-        )}
-
-        <div className="chips">
-          {UNIDADES.map((u) => (
-            <button
-              key={u}
-              className={"chip" + (u === unidade ? " ativo" : "")}
-              onClick={() => mudarUnidade(u)}
-            >
-              {u}
-            </button>
-          ))}
-        </div>
-
-        <div className="linha" style={{ justifyContent: "center", marginBottom: 16 }}>
-          <button className="sec redondo" onClick={() => mudarQtd(-1)}>−</button>
-          <strong style={{ fontSize: 24, minWidth: 110, textAlign: "center" }}>
-            {formatarQtd(quantidade, unidade)}
-          </strong>
-          <button className="sec redondo" onClick={() => mudarQtd(1)}>+</button>
-        </div>
-
-        <button
-          className="grande"
-          disabled={!nomeFinal}
-          onClick={() => onAdicionar({ nomeItem: nomeFinal, unidade, quantidade })}
-        >
-          Adicionar à lista
-        </button>
-      </div>
-    </div>
-  );
-}
+import { CATALOGO_BASE, CATEGORIAS } from "./catalogo";
+import {
+  chavePreco, formatarQtd, formatarReal, mediaPreco, notificar,
+  precoBase, slug, totalDoItem, totalPorBase, unidadeBase,
+} from "./utils";
+import FolhaAdicionar from "./FolhaAdicionar";
+import PainelOrcamento from "./PainelOrcamento";
+import ItemLinha from "./ItemLinha";
+import TelaHistorico from "./TelaHistorico";
 
 export default function TelaLista({ lista, usuario, meuNome, onVoltar }) {
   const [itens, setItens] = useState([]);
   const [eventos, setEventos] = useState([]);
   const [custom, setCustom] = useState([]);
+  const [precos, setPrecos] = useState({});
+  const [compras, setCompras] = useState([]);
+  const [dados, setDados] = useState({}); // orçamento e participantes
   const [avisos, setAvisos] = useState([]);
   const [aberta, setAberta] = useState(false);
+  const [verHistorico, setVerHistorico] = useState(false);
+  const [soMeus, setSoMeus] = useState(false);
+  const [permissao, setPermissao] = useState(
+    "Notification" in window ? Notification.permission : "indisponivel"
+  );
+  const faixaAnterior = useRef(0);
 
   const caminho = (...partes) => collection(db, "listas", lista.id, ...partes);
-  const catalogo = [...CATALOGO_BASE, ...custom.map((c) => ({ emoji: "🛒", ...c }))];
+  const docItem = (id) => doc(db, "listas", lista.id, "itens", id);
+
+  const catalogo = [...CATALOGO_BASE, ...custom];
+  const categoriaDe = (item) =>
+    item.categoria ||
+    catalogo.find((c) => slug(c.nome) === slug(item.nome))?.categoria ||
+    "Outros";
 
   function mostrarAviso(texto) {
     const id = Math.random();
@@ -111,7 +45,21 @@ export default function TelaLista({ lista, usuario, meuNome, onVoltar }) {
     setTimeout(() => setAvisos((a) => a.filter((x) => x.id !== id)), 4500);
   }
 
-  // Itens em tempo real
+  // ---------- Ouvintes em tempo real ----------
+
+  // Dados da lista (orçamento e participantes)
+  useEffect(() => {
+    return onSnapshot(doc(db, "listas", lista.id), (snap) => setDados(snap.data() || {}));
+  }, [lista.id]);
+
+  // Anota o meu nome como participante (para aparecer na escolha de responsável)
+  useEffect(() => {
+    updateDoc(doc(db, "listas", lista.id), {
+      [`membros.${usuario.uid}`]: meuNome,
+    }).catch(console.error);
+  }, [lista.id, meuNome]);
+
+  // Itens
   useEffect(() => {
     const q = query(caminho("itens"), orderBy("criadoEm", "asc"));
     return onSnapshot(q, (snap) =>
@@ -119,71 +67,256 @@ export default function TelaLista({ lista, usuario, meuNome, onVoltar }) {
     );
   }, [lista.id]);
 
-  // Catálogo personalizado em tempo real
+  // Produtos que eu mesmo cadastrei
   useEffect(() => {
     return onSnapshot(caminho("catalogo"), (snap) =>
       setCustom(snap.docs.map((d) => d.data()))
     );
   }, [lista.id]);
 
-  // Avisos em tempo real (o que os OUTROS fizeram)
+  // Histórico de preços
+  useEffect(() => {
+    return onSnapshot(caminho("precos"), (snap) =>
+      setPrecos(Object.fromEntries(snap.docs.map((d) => [d.id, d.data()])))
+    );
+  }, [lista.id]);
+
+  // Compras anteriores
+  useEffect(() => {
+    const q = query(caminho("compras"), orderBy("criadaEm", "desc"), limit(60));
+    return onSnapshot(q, (snap) =>
+      setCompras(snap.docs.map((d) => ({ id: d.id, ...d.data() })))
+    );
+  }, [lista.id]);
+
+  // Avisos: o que os OUTROS fizeram
   useEffect(() => {
     const q = query(caminho("eventos"), orderBy("criadoEm", "desc"), limit(20));
     let primeira = true;
     return onSnapshot(q, (snap) => {
       setEventos(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
       if (primeira) {
-        primeira = false; // não mostra avisos antigos ao abrir a lista
+        primeira = false; // não mostra avisos antigos ao abrir
         return;
       }
       snap.docChanges().forEach((mudanca) => {
-        if (mudanca.type === "added") {
-          const e = mudanca.doc.data();
-          if (e.uid !== usuario.uid) mostrarAviso(e.texto);
+        if (mudanca.type !== "added") return;
+        const e = mudanca.doc.data();
+        if (e.uid === usuario.uid) return;
+        mostrarAviso(e.texto);
+        navigator.vibrate?.(150);
+        // Notificação no celular só para o que é importante
+        if (document.hidden && (e.tipo === "ultima_hora" || e.tipo === "finalizou")) {
+          notificar("🛒 " + lista.nome, e.texto);
         }
       });
     });
   }, [lista.id]);
 
-  function registrar(texto) {
+  // ---------- Contas ----------
+
+  const totalCarrinho = itens
+    .filter((i) => i.comprado)
+    .reduce((soma, i) => soma + totalDoItem(i), 0);
+
+  let estimado = 0;
+  let semEstimativa = 0;
+  itens.forEach((i) => {
+    if (i.preco != null) {
+      estimado += totalDoItem(i);
+    } else {
+      const media = mediaPreco(precos[chavePreco(i.nome, i.unidade)]);
+      if (media != null) estimado += totalPorBase(i, media);
+      else semEstimativa += 1;
+    }
+  });
+
+  // Selo consciente: quantas compras de cada produto nos últimos 30 dias
+  const frequencia = {};
+  const limite30dias = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  compras.forEach((c) => {
+    const quando = c.criadaEm?.toMillis ? c.criadaEm.toMillis() : Date.now();
+    if (quando < limite30dias) return;
+    new Set(c.itens.map((i) => slug(i.nome))).forEach((chave) => {
+      frequencia[chave] = (frequencia[chave] || 0) + 1;
+    });
+  });
+
+  // Alerta quando o carrinho passa de 80% e de 100% do orçamento
+  useEffect(() => {
+    const orc = dados.orcamento;
+    if (!orc) {
+      faixaAnterior.current = 0;
+      return;
+    }
+    const pct = (totalCarrinho / orc) * 100;
+    const faixa = pct >= 100 ? 2 : pct >= 80 ? 1 : 0;
+    if (faixa > faixaAnterior.current) {
+      mostrarAviso(
+        faixa === 2
+          ? "🚨 Você passou do orçamento!"
+          : "⚠️ Atenção: você já usou 80% do orçamento"
+      );
+      navigator.vibrate?.([200, 100, 200]);
+    }
+    faixaAnterior.current = faixa;
+  }, [totalCarrinho, dados.orcamento]);
+
+  const nomesMembros = [...new Set(Object.values(dados.membros || {}))];
+
+  // ---------- Ações ----------
+
+  function registrar(texto, tipo = "info") {
     addDoc(caminho("eventos"), {
       texto,
+      tipo,
       uid: usuario.uid,
       criadoEm: serverTimestamp(),
     }).catch(console.error);
   }
 
-  function adicionar({ nomeItem, unidade, quantidade }) {
-    const existente = catalogo.find(
-      (c) => c.nome.toLowerCase() === nomeItem.toLowerCase()
-    );
+  function adicionar({ nomeItem, unidade, quantidade, emoji, categoria }) {
+    const existente = catalogo.find((c) => slug(c.nome) === slug(nomeItem));
+    const nome = existente ? existente.nome : nomeItem;
+    const ultimaHora = itens.some((i) => i.comprado); // alguém já está comprando
+
     addDoc(caminho("itens"), {
-      nome: nomeItem,
-      emoji: existente ? existente.emoji : "🛒",
+      nome,
+      emoji: existente ? existente.emoji : emoji,
+      categoria: existente ? existente.categoria : categoria,
       unidade,
       quantidade,
+      preco: null,
+      responsavel: "",
       comprado: false,
       por: meuNome,
       criadoEm: serverTimestamp(),
     }).catch(console.error);
 
     if (!existente) {
-      addDoc(caminho("catalogo"), { nome: nomeItem, unidade, emoji: "🛒" }).catch(console.error);
+      addDoc(caminho("catalogo"), { nome, unidade, emoji, categoria }).catch(console.error);
     }
-    registrar(`${meuNome} adicionou ${nomeItem} (${formatarQtd(quantidade, unidade)})`);
+
+    registrar(
+      `${meuNome} adicionou ${nome} (${formatarQtd(quantidade, unidade)})` +
+        (ultimaHora ? " — item de última hora! 🚨" : ""),
+      ultimaHora ? "ultima_hora" : "info"
+    );
     setAberta(false);
   }
 
   function alternar(item) {
-    updateDoc(doc(db, "listas", lista.id, "itens", item.id), {
-      comprado: !item.comprado,
-    }).catch(console.error);
-    if (!item.comprado) registrar(`${meuNome} marcou ${item.nome} como comprado`);
+    updateDoc(docItem(item.id), { comprado: !item.comprado }).catch(console.error);
+    if (!item.comprado) registrar(`${meuNome} colocou ${item.nome} no carrinho`);
   }
 
   function apagar(item) {
-    deleteDoc(doc(db, "listas", lista.id, "itens", item.id)).catch(console.error);
+    deleteDoc(docItem(item.id)).catch(console.error);
     registrar(`${meuNome} apagou ${item.nome}`);
+  }
+
+  function salvarPreco(item, valor, marcar) {
+    const mudancas = {};
+    if (valor !== (item.preco ?? null)) mudancas.preco = valor;
+    if (marcar && valor != null && !item.comprado) mudancas.comprado = true;
+    if (Object.keys(mudancas).length === 0) return;
+
+    updateDoc(docItem(item.id), mudancas).catch(console.error);
+    if (mudancas.comprado) registrar(`${meuNome} colocou ${item.nome} no carrinho`);
+  }
+
+  // Cada toque passa o item para o próximo participante (e depois volta para "sem responsável")
+  function trocarResponsavel(item) {
+    const opcoes = ["", ...nomesMembros];
+    const atual = opcoes.indexOf(item.responsavel || "");
+    const proximo = opcoes[(atual + 1) % opcoes.length];
+    updateDoc(docItem(item.id), { responsavel: proximo }).catch(console.error);
+    registrar(
+      proximo
+        ? `${meuNome} passou ${item.nome} para ${proximo}`
+        : `${meuNome} tirou o responsável de ${item.nome}`
+    );
+  }
+
+  function salvarOrcamento(valor) {
+    if (valor === (dados.orcamento ?? null)) return;
+    updateDoc(doc(db, "listas", lista.id), { orcamento: valor }).catch(console.error);
+    registrar(
+      valor
+        ? `${meuNome} definiu o orçamento em ${formatarReal(valor)}`
+        : `${meuNome} removeu o orçamento`
+    );
+  }
+
+  async function finalizarCompra() {
+    const noCarrinho = itens.filter((i) => i.comprado);
+    if (noCarrinho.length === 0) return;
+    const total = totalCarrinho;
+
+    const ok = window.confirm(
+      `Finalizar a compra de ${formatarReal(total)}?\n\nOs itens do carrinho saem da lista e os preços ficam guardados no histórico.`
+    );
+    if (!ok) return;
+
+    const batch = writeBatch(db); // "pacote" de alterações que acontecem todas juntas
+    const agora = Date.now();
+
+    // 1) Guarda o preço de cada item no histórico
+    noCarrinho.forEach((i) => {
+      const base = precoBase(i);
+      if (base == null) return;
+      const id = chavePreco(i.nome, i.unidade);
+      const antigos = precos[id]?.historico || [];
+      batch.set(doc(db, "listas", lista.id, "precos", id), {
+        nome: i.nome,
+        unidadeBase: unidadeBase(i.unidade),
+        historico: [...antigos, { p: Math.round(base * 100) / 100, d: agora }].slice(-12),
+      });
+    });
+
+    // 2) Registra a compra
+    batch.set(doc(caminho("compras")), {
+      criadaEm: serverTimestamp(),
+      por: meuNome,
+      total,
+      orcamento: dados.orcamento ?? null,
+      itens: noCarrinho.map((i) => ({
+        nome: i.nome,
+        emoji: i.emoji,
+        categoria: categoriaDe(i),
+        unidade: i.unidade,
+        quantidade: i.quantidade,
+        preco: i.preco ?? null,
+        total: totalDoItem(i),
+      })),
+    });
+
+    // 3) Tira os itens comprados da lista
+    noCarrinho.forEach((i) => batch.delete(docItem(i.id)));
+
+    // 4) Avisa todo mundo
+    batch.set(doc(caminho("eventos")), {
+      texto: `${meuNome} finalizou a compra: ${formatarReal(total)} 🎉`,
+      tipo: "finalizou",
+      uid: usuario.uid,
+      criadoEm: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      mostrarAviso("Compra finalizada! 🎉");
+    } catch (erro) {
+      console.error(erro);
+      mostrarAviso("Não consegui finalizar. Tente de novo.");
+    }
+  }
+
+  async function ativarAvisos() {
+    const resposta = await Notification.requestPermission();
+    setPermissao(resposta);
+    if (resposta === "granted") {
+      notificar("🔔 Avisos ativados", "Você será avisado de itens de última hora e compras finalizadas.");
+    }
   }
 
   async function compartilhar() {
@@ -197,7 +330,27 @@ export default function TelaLista({ lista, usuario, meuNome, onVoltar }) {
     }
   }
 
-  const ordenados = [...itens].sort((a, b) => a.comprado - b.comprado);
+  // ---------- Tela ----------
+
+  if (verHistorico) {
+    return (
+      <TelaHistorico
+        lista={lista}
+        precos={precos}
+        compras={compras}
+        onVoltar={() => setVerHistorico(false)}
+      />
+    );
+  }
+
+  const visiveis = itens.filter((i) => !soMeus || i.responsavel === meuNome);
+  const grupos = CATEGORIAS.map((c) => ({
+    ...c,
+    itens: visiveis
+      .filter((i) => categoriaDe(i) === c.nome)
+      .sort((a, b) => a.comprado - b.comprado), // os já comprados vão para o fim do corredor
+  })).filter((g) => g.itens.length > 0);
+
   const comprados = itens.filter((i) => i.comprado).length;
 
   return (
@@ -221,23 +374,60 @@ export default function TelaLista({ lista, usuario, meuNome, onVoltar }) {
         </div>
       )}
 
-      <p className="suave">{comprados} de {itens.length} comprados</p>
+      {permissao === "default" && (
+        <button className="sec grande" style={{ marginBottom: 16 }} onClick={ativarAvisos}>
+          🔔 Ativar avisos no celular
+        </button>
+      )}
 
+      <PainelOrcamento
+        orcamento={dados.orcamento || null}
+        totalCarrinho={totalCarrinho}
+        estimado={estimado}
+        semEstimativa={semEstimativa}
+        onSalvar={salvarOrcamento}
+      />
+
+      <div className="chips">
+        <button className="chip" onClick={() => setVerHistorico(true)}>📊 Histórico e preços</button>
+        <button
+          className={"chip" + (soMeus ? " ativo" : "")}
+          onClick={() => setSoMeus(!soMeus)}
+        >
+          👤 Só meus itens
+        </button>
+      </div>
+
+      <p className="suave">{comprados} de {itens.length} no carrinho</p>
       {itens.length === 0 && <p className="suave">Lista vazia. Toque em “+ Adicionar item” 👇</p>}
 
-      {ordenados.map((item) => (
-        <div key={item.id} className={"item" + (item.comprado ? " comprado" : "")}>
-          <button className="check" onClick={() => alternar(item)}>✓</button>
-          <span className="emoji">{item.emoji}</span>
-          <div className="info">
-            <div className="nome">{item.nome}</div>
-            <div className="detalhe">
-              {formatarQtd(item.quantidade, item.unidade)} · {item.por}
-            </div>
-          </div>
-          <button className="perigo pequeno" onClick={() => apagar(item)}>🗑</button>
+      {grupos.map((g) => (
+        <div key={g.nome}>
+          <h3 className="corredor">
+            <span className="corredor-nome">{g.emoji} {g.nome}</span>
+            <span>{g.itens.length}</span>
+          </h3>
+          {g.itens.map((item) => (
+            <ItemLinha
+              key={item.id}
+              item={item}
+              categoria={g.nome}
+              registro={precos[chavePreco(item.nome, item.unidade)]}
+              frequencia={frequencia[slug(item.nome)] || 0}
+              onAlternar={alternar}
+              onApagar={apagar}
+              onSalvarPreco={salvarPreco}
+              onResponsavel={trocarResponsavel}
+            />
+          ))}
         </div>
       ))}
+
+      {comprados > 0 && (
+        <button className="grande" style={{ marginTop: 20 }} onClick={finalizarCompra}>
+          ✅ Finalizar compra ({formatarReal(totalCarrinho)})
+        </button>
+      )}
 
       {eventos.length > 0 && (
         <details className="atividade">

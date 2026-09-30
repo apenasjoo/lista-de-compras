@@ -3,10 +3,22 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  // Data e hora em que o site foi gerado (aparece na tela inicial)
+  define: {
+    __VERSAO__: JSON.stringify(
+      new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })
+    ),
+  },
   plugins: [
     react(),
     VitePWA({
       registerType: "autoUpdate",
+      injectRegister: false, // o registro será feito à mão no main.jsx
+      workbox: {
+        cleanupOutdatedCaches: true, // apaga os caches de versões antigas
+        clientsClaim: true,          // a versão nova assume o controle na hora
+        skipWaiting: true,           // não espera fechar o app para trocar
+      },
       manifest: {
         name: "Lista de Compras",
         short_name: "Compras",

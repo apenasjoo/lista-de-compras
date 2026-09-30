@@ -136,10 +136,14 @@ export default function TelaInicial({ usuario, nome, onAbrir, onTrocarNome }) {
           onKeyDown={aoEnter(() => entrar())}
           enterKeyHint="go"
         />
-        <button className="grande" disabled={ocupado} onClick={() => entrar()}>
+                <button className="grande" disabled={ocupado} onClick={() => entrar()}>
           Entrar na lista
         </button>
       </div>
+
+      <p className="suave" style={{ textAlign: "center", fontSize: 13 }}>
+        Versão: {3.1}
+      </p>
     </div>
   );
 }

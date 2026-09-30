@@ -1,0 +1,76 @@
+:root {
+  --verde: #16a34a;
+  --verde-escuro: #15803d;
+  --fundo: #f5f7f5;
+  --texto: #1f2937;
+  --cinza: #6b7280;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--fundo);
+  color: var(--texto);
+}
+.tela { max-width: 520px; margin: 0 auto; padding: 16px 16px 130px; min-height: 100dvh; }
+h1 { font-size: 24px; margin: 8px 0 16px; }
+h2 { font-size: 19px; margin: 8px 0 12px; }
+.suave { color: var(--cinza); }
+.erro { color: #b91c1c; font-weight: 600; }
+
+.cartao { background: #fff; border-radius: 16px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+
+input, select {
+  width: 100%; font-size: 18px; padding: 14px; margin-bottom: 12px;
+  border: 2px solid #d1d5db; border-radius: 12px; background: #fff; color: var(--texto);
+}
+input:focus, select:focus { outline: none; border-color: var(--verde); }
+
+button {
+  font-size: 18px; font-weight: 600; padding: 14px 18px; min-height: 52px;
+  border: none; border-radius: 12px; background: var(--verde); color: #fff; cursor: pointer;
+}
+button:disabled { opacity: .5; }
+button.sec { background: #e5e7eb; color: var(--texto); }
+button.perigo { background: #fee2e2; color: #b91c1c; }
+button.grande { width: 100%; }
+button.pequeno { font-size: 15px; min-height: 44px; padding: 10px 14px; }
+button.redondo { width: 56px; height: 56px; border-radius: 50%; padding: 0; font-size: 28px; }
+
+.linha { display: flex; gap: 8px; align-items: center; }
+.chave { flex: 1; font-size: 24px; letter-spacing: 3px; }
+
+.item {
+  display: flex; align-items: center; gap: 12px; background: #fff;
+  border-radius: 14px; padding: 10px 12px; margin-bottom: 8px;
+  box-shadow: 0 1px 3px rgba(0,0,0,.08);
+}
+.item .emoji { font-size: 28px; }
+.item .info { flex: 1; min-width: 0; }
+.item .nome { font-weight: 600; font-size: 18px; }
+.item .detalhe { color: var(--cinza); font-size: 14px; }
+.item.comprado .nome { text-decoration: line-through; color: var(--cinza); }
+.item.comprado { opacity: .7; }
+.check { width: 46px; min-height: 46px; padding: 0; border-radius: 50%; background: #e5e7eb; color: #fff; }
+.comprado .check { background: var(--verde); }
+
+.fab {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  width: min(488px, calc(100% - 32px)); min-height: 60px; font-size: 20px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.3);
+}
+
+.folha-fundo { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; z-index: 20; }
+.folha { background: #fff; width: 100%; max-width: 520px; border-radius: 20px 20px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); max-height: 92dvh; overflow: auto; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.chip { background: #ecfdf5; color: var(--verde-escuro); border: 2px solid transparent; font-size: 16px; padding: 8px 14px; min-height: 44px; border-radius: 999px; }
+.chip.ativo { border-color: var(--verde); background: #d1fae5; }
+
+.toasts { position: fixed; top: 12px; left: 12px; right: 12px; max-width: 496px; margin: 0 auto; z-index: 30; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast { background: #111827; color: #fff; padding: 14px 16px; border-radius: 12px; font-size: 16px; animation: entra .25s ease; }
+@keyframes entra { from { opacity: 0; transform: translateY(-10px); } }
+
+.atividade { margin-top: 16px; font-size: 14px; color: var(--cinza); line-height: 1.7; }
+.atividade summary { cursor: pointer; font-weight: 600; }
